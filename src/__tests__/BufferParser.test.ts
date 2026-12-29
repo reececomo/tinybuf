@@ -2,6 +2,7 @@ import { BufferFormat } from "../core/BufferFormat";
 import { bufferParser } from "../core/BufferParser";
 import { TinybufError } from "../core/lib/errors";
 import { Type } from "../core/Type";
+import { setTinybufConfig } from "../core/config";
 
 describe("buffer parser", () => {
   const MyCoder1 = new BufferFormat({ example: Type.String });
@@ -135,6 +136,7 @@ describe("buffer parser", () => {
     });
 
     it("recycles memory for formats created with decodeInPlace set to true ", () => {
+      setTinybufConfig({ poolSize: 1 });
       const formatA = new BufferFormat({ a: [Type.String] });
 
       let aRefs: Array<any>[] = [];
@@ -151,6 +153,7 @@ describe("buffer parser", () => {
       binaryHandler.processBuffer(bytes2);
       expect(aRefs[0]).toStrictEqual(["def", "ghi"]); // unsafe usage - the underlying array was recycled from the previous decode.
       expect(aRefs[1]).toStrictEqual(["def", "ghi"]);
+      setTinybufConfig({ poolSize: 50 });
     });
   });
 });

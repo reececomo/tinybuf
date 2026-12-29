@@ -108,7 +108,7 @@ import { bufferParser } from 'tinybuf';
 const parser = bufferParser()
   .on(MyChatMessage, msg => myHud.showChat(msg))
   .on(GameWorldData, data => myWorld.update(data), {
-    decodeInPlace: true, // `data` gets recycled
+    decodeInPlace: true, // `data` gets recycled (see `poolSize`)
   });
 
 // parse

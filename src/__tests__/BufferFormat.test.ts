@@ -1,5 +1,6 @@
 import { BufferFormat, Decoded, defineFormat } from "../core/BufferFormat";
 import { optional, Type } from "../core/Type";
+import { setTinybufConfig } from "../core/config";
 
 describe("BufferFormat", () => {
   const MyBufferFormat = defineFormat({
@@ -10,8 +11,11 @@ describe("BufferFormat", () => {
     }],
   });
 
-  describe("default shared buffer behavior", () => {
-    it("encoding recycles the same buffer", () => {
+  describe("shared buffer behavior", () => {
+    afterEach(() => setTinybufConfig({ poolSize: 50 }));
+
+    it("poolSize=1 encoding recycles the same buffer", () => {
+      setTinybufConfig({ poolSize: 1 });
       const TestFormat = defineFormat("AB", { value: Type.String });
       const abcd = TestFormat.encode({ value: "abcd" });
       const efgh = TestFormat.encode({ value: "efgh" });
