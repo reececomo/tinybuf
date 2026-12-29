@@ -14,12 +14,14 @@ import {
   MaybeType,
   OneOf,
   Transforms,
+  Type,
   TypeLiteral,
   ValidationFn,
   ValidTypes,
 } from "./Type";
 import { cfg } from "./config";
 
+const MAX_SPARES = 1024;
 const definedHeaders = new Set<number>();
 const spareArrayElements = new WeakMap<any[], any[]>();
 
@@ -331,8 +333,9 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
    */
   public setTransforms(transforms: TransformConfig<EncoderType> | Transforms<any>): this {
     this._$hasValidationOrTransforms = true;
+    this._$read = BufferFormat.prototype._$read; // recompile
 
-    if (typeof transforms === "function" || (Array.isArray(transforms) && typeof transforms[0]  === "function")) {
+    if (typeof transforms === "function" || Array.isArray(transforms)) {
       this._$transforms = transforms;
     }
     else {
@@ -358,6 +361,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
    */
   public setValidation(validations: ValidationConfig<EncoderType> | ValidationFn<any>): this {
     this._$hasValidationOrTransforms = true;
+    this._$read = BufferFormat.prototype._$read; // recompile
 
     if (typeof validations === "function") {
       this._$validate = validations;
@@ -523,22 +527,25 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
   }
 
   /**
-   * Generate read function code for this coder.
+   * Generate the read function for this coder. Plain scalars call their reader
+   * directly, as going through `_$readField()` boxes floats.
    *
    * @example
    * let v=o??{};
-   * v.prop1=this._$readField(0,s,o);
-   * v.prop2=this._$readField(1,s,o);
+   * v.scalar=r0(s);
+   * v.other=this._$readField(1,s,v.other);
    * return v
    *
    * @internal
    */
-  private _$makeObjectReadFnBody(): string {
-    const fieldsStr: string = this._$fields
-      .map(({ $name: n }, i) => `v.${n}=this.${this._$readField.name}(${i},s,v.${n})`)
+  private _$compileObjectRead(): any {
+    const direct = this._$fields.map(({ $coder: c, $isArray, $isOptional }) =>
+      $isArray || $isOptional || c._$hasValidationOrTransforms || c._$type === Type.Bools ? undefined : readers[c._$type]);
+    const body = this._$fields
+      .map(({ $name: n }, i) => `v.${n}=${direct[i] ? `r${i}(s)` : `this.${this._$readField.name}(${i},s,v.${n})`}`)
       .join(";");
 
-    return `let v=o??{};${fieldsStr};return v;`;
+    return new Function(...direct.map((_, i) => `r${i}`), `return function(s,o){let v=o??{};${body};return v}`)(...direct);
   }
 
   /**
@@ -573,10 +580,11 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     }
 
     // object type
-    const read = new Function("s", "o", this._$makeObjectReadFnBody()) as any;
+    const read = this._$compileObjectRead();
 
     return this._$hasValidationOrTransforms
-      ? (s, o) => this._$postprocess(read.call(this, s, o))
+      // a transformed value is not a valid decode target
+      ? (s, o) => this._$postprocess(read.call(this, s, Array.isArray(this._$transforms) && this._$transforms[1] ? undefined : o))
       : read;
   }
 
@@ -686,6 +694,7 @@ class UnionCoder {
   private _$formats: BufferFormat<any, any>[]; // most required fields first
   private _$keys: string[][];
   private _$headers: number[];
+  private _$spares: any[][];
 
   public constructor(formats: BufferFormat<any, any>[]) {
     if (!formats.length || !formats.every(f => f instanceof BufferFormat)) {
@@ -694,6 +703,7 @@ class UnionCoder {
 
     this._$formats = [...formats].sort((a, b) => b._$requiredKeys().length - a._$requiredKeys().length);
     this._$headers = this._$formats.map(f => f._$uint16Header);
+    this._$spares = this._$formats.map(() => []);
     if (this._$headers.includes(undefined) || new Set(this._$headers).size !== formats.length) {
       throw new TypeError("Each oneOf() format needs a unique header");
     }
@@ -710,7 +720,7 @@ class UnionCoder {
   }
 
   public _$writeNested(value: any, bw: BufferWriter): void {
-    const i = this._$match(value);
+    const i = this._$match(value, false);
     if (i < 0) throw new TypeError("value matches no oneOf() format");
     bw.$writeUint16(this._$headers[i]);
     this._$formats[i]._$writeNested(value, bw);
@@ -720,18 +730,32 @@ class UnionCoder {
     const header = state.$readUint16();
     const i = this._$headers.indexOf(header);
     if (i < 0) throw new TypeError(`unknown oneOf() header: ${header}`);
-    return (this._$formats[i] as any)._$read(state, this._$match(obj) === i ? obj : undefined);
+    const format = this._$formats[i] as any;
+
+    const prev = this._$match(obj, true);
+    if (prev === i) return format._$read(state, obj);
+    if (prev < 0) return format._$read(state);
+
+    const res = format._$read(state, this._$spares[i].pop());
+    const spares = this._$spares[prev];
+    if (spares.length < MAX_SPARES) spares.push(obj); // after the read, so a throw cannot alias it
+
+    return res;
   }
 
-  /** @returns index of the first format whose required fields are all present, or -1 */
-  private _$match(value: any): number {
-    if (value == null) return -1;
+  /**
+   * @param value - object to match
+   * @param isDecoded - test with `in`, as loading a float to compare it would box it
+   * @returns index of the first format whose required fields are all present, or -1
+   */
+  private _$match(value: any, isDecoded: boolean): number {
+    if (value === null || typeof value !== "object") return -1;
 
     const formats = this._$keys;
     for (let i = 0; i < formats.length; i++) {
       const keys = formats[i];
       let k = 0;
-      while (k < keys.length && value[keys[k]] != null) k++;
+      while (k < keys.length && (isDecoded ? keys[k] in value : value[keys[k]] != null)) k++;
       if (k === keys.length) return i;
     }
 

@@ -58,6 +58,27 @@ describe("nested formats", () => {
     expect(() => Top.decode(new Uint8Array([9]))).toThrow("validation");
   });
 
+  it("decodes transformed values in place", () => {
+    for (const post of [(v: any) => String(v.x), (v: any) => Object.freeze({ s: v.x })]) {
+      const N = defineFormat(null, { x: Type.Int }).setTransforms([(v: any) => ({ x: +v }), post] as any);
+      const F = defineFormat(null, { a: [N] });
+      const target = F.decode(F.encode({ a: ["1"] } as any));
+      expect(F.decodeInto(F.encode({ a: ["2"] } as any), target)).toEqual({ a: [post({ x: 2 })] });
+    }
+  });
+
+  it("applies validation and transforms set after the first decode", () => {
+    const N = defineFormat(null, { x: Type.Int, y: Type.Int });
+    const F = defineFormat(null, { n: N });
+    const bytes = F.encode({ n: { x: 9, y: 1 } }, true);
+    F.decode(bytes);
+
+    N.setTransforms({ y: [undefined, v => v + 1] });
+    expect(F.decode(bytes)).toEqual({ n: { x: 9, y: 2 } });
+    N.setValidation({ x: v => v < 5 });
+    expect(() => F.decode(bytes)).toThrow("validation");
+  });
+
   it("does not mistake an inline object with a formats field for oneOf", () => {
     const F = defineFormat(null, { a: { formats: [Type.String], other: Type.Int } });
     const data: Decoded<typeof F> = { a: { formats: ["x"], other: 1 } };
@@ -143,6 +164,34 @@ describe("oneOf", () => {
     GameState.decodeInto(GameState.encode({ entities: [] }), target);
     GameState.decodeInto(GameState.encode(mixed), target);
     target.entities.forEach((e, i) => expect(e).toBe(elements[i]));
+  });
+
+  it("reuses elements when formats change position", () => {
+    const frames = [
+      [{ id: "a" }, { x: 1, y: 1 }, { id: "b" }, { x: 2, y: 2 }],
+      [{ x: 1, y: 1 }, { id: "b" }, { x: 2, y: 2 }, { id: "a" }],
+    ].map(list => ({ data: { entities: list }, bytes: GameState.encode({ entities: list }, true) }));
+    const target = GameState.decode(frames[0].bytes);
+    const seen = new Set<any>();
+
+    for (let i = 0; i < 100; i++) {
+      const { data, bytes } = frames[i % 2];
+      expect(GameState.decodeInto(bytes, target)).toStrictEqual(data);
+      target.entities.forEach(e => seen.add(e));
+    }
+    expect(seen.size).toBeLessThanOrEqual(6);
+  });
+
+  it("never aliases elements after a failed decodeInto()", () => {
+    const bytes = GameState.encode({ entities: [{ x: 1, y: 1 }, { id: "a" }, { x: 2, y: 2 }] }, true);
+    const target = GameState.decode(GameState.encode(mixed));
+
+    for (let len = 3; len < bytes.byteLength; len++) {
+      expect(() => GameState.decodeInto(bytes.subarray(0, len), target)).toThrow();
+      const { entities } = GameState.decodeInto(GameState.encode(mixed), target);
+      expect(entities).toStrictEqual(mixed.entities);
+      expect(new Set(entities).size).toBe(entities.length);
+    }
   });
 
   it("works with encodeIntoLength() and bufferParser()", () => {

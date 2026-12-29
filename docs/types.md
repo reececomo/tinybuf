@@ -68,7 +68,7 @@ World.encode({ entities: [{ id: 'e1' }, { x: 1.5, y: -2 }] })
 - The format is picked by which required fields are present. If several match, the one with the most required fields wins.
 - Formats that can't be told apart this way throw when defined.
 
-Narrow decoded values with `in`, e.g. `if ('x' in entity)`. `decodeInto()` only reuses an element if its format is unchanged.
+Narrow decoded values with `in`, e.g. `if ('x' in entity)`. `decodeInto()` may reuse replaced elements in later decodes, so copy any you want to keep.
 
 ## Footnotes
 
