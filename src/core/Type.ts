@@ -165,7 +165,7 @@ export class OneOf<T extends BufferFormat<any, any>[]> {
 }
 
 /**
- * Accept any one of several formats. Each needs a required field that no other has.
+ * Accept any one of several formats, distinguished by their required fields.
  */
 export function oneOf<T extends BufferFormat<any, any>[]>(...formats: T): OneOf<T> {
   return new OneOf(formats);

@@ -64,9 +64,9 @@ const World = defineFormat(9, { entities: [oneOf(Entity, Point)] })
 World.encode({ entities: [{ id: 'e1' }, { x: 1.5, y: -2 }] })
 ```
 
-Each format needs:
-- a unique header (set it explicitly)
-- a required field that none of the others have, used to pick the format (if a value matches several, the first listed wins)
+- Each format needs a unique header (set it explicitly).
+- The format is picked by which required fields are present. If several match, the one with the most required fields wins.
+- Formats that can't be told apart this way throw when defined.
 
 Narrow decoded values with `in`, e.g. `if ('x' in entity)`. `decodeInto()` only reuses an element if its format is unchanged.
 

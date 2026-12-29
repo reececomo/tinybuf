@@ -148,7 +148,7 @@ export declare class OneOf<T extends BufferFormat<any, any>[]> {
 	constructor(formats: T);
 }
 /**
- * Accept any one of several formats. Each needs a required field that no other has.
+ * Accept any one of several formats, distinguished by their required fields.
  */
 export declare function oneOf<T extends BufferFormat<any, any>[]>(...formats: T): OneOf<T>;
 export type NestedFormat = BufferFormat<any, any> | OneOf<any>;

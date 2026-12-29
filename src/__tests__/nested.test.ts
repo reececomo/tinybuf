@@ -107,6 +107,27 @@ describe("oneOf", () => {
     expect(F.decode(F.encode({ one: { id: "a" } }))).toEqual({ one: { id: "a" } });
   });
 
+  it("picks the most specific format, in any order", () => {
+    const Player = defineFormat(30, { id: Type.String, x: Type.Float32, health: Type.UInt8 });
+    const Other = defineFormat(31, { id: Type.String, x: Type.Float32 });
+    const data = { entities: [{ id: "p", x: 0, health: 0 }, { id: "o", x: -2 }] };
+
+    for (const F of [
+      defineFormat(null, { entities: [oneOf(Player, Other)] }),
+      defineFormat(null, { entities: [oneOf(Other, Player)] }),
+    ]) {
+      expect(F.decode(F.encode(data))).toStrictEqual(data);
+      const target: any = { entities: [{ id: "o", x: 1 }, { id: "p", x: 1, health: 9 }] };
+      expect(F.decodeInto(F.encode(data), target)).toStrictEqual(data);
+    }
+  });
+
+  it("rejects formats made ambiguous by an optional field", () => {
+    const A = defineFormat(34, { id: Type.String, x: optional(Type.Int), z: optional(Type.Int) });
+    const B = defineFormat(35, { id: Type.String, x: Type.Int });
+    expect(() => defineFormat(null, { a: oneOf(A, B) })).toThrow("distinguishable");
+  });
+
   it("reuses elements in place when the format matches", () => {
     const target = GameState.decode(GameState.encode(mixed));
     const [first, , last] = target.entities;
@@ -151,8 +172,8 @@ describe("oneOf", () => {
 
   it("rejects formats that cannot be told apart", () => {
     const define = (...formats: any[]) => () => defineFormat(null, { a: oneOf(...formats) });
-    expect(define(Entity, defineFormat(22, { id: Type.String }))).toThrow("required field");
-    expect(define(Entity, defineFormat(23, { z: optional(Type.String) }))).toThrow("required field");
+    expect(define(Entity, defineFormat(22, { id: Type.String }))).toThrow("distinguishable");
+    expect(define(Entity, defineFormat(23, { z: optional(Type.String) }))).toThrow("distinguishable");
     expect(define(Entity, defineFormat(null, { z: Type.String }))).toThrow("unique header");
     expect(define(Entity, Entity)).toThrow("unique header");
     expect(define()).toThrow("expects formats");

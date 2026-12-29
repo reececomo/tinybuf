@@ -6,7 +6,13 @@ import { peekHeader, peekHeaderStr } from "./core/lib/peek";
 import { scalround, uscalround } from "./core/lib/scalar";
 import { mask, unmask } from "./core/lib/bitmask";
 import { TinybufError } from "./core/lib/errors";
-import { Type, optional, oneOf, MaybeType, OneOf } from "./core/Type";
+import {
+  Type,
+  optional,
+  oneOf,
+  MaybeType,
+  OneOf,
+} from "./core/Type";
 
 
 export { setTinybufConfig } from "./core/config";

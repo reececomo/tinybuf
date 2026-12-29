@@ -456,8 +456,13 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
   }
 
   /** @internal */
-  public _$uniqueKey(others: BufferFormat<any, any>[]): string | undefined {
-    return this._$fields.find(f => !f.$isOptional && others.every(o => o === this || !o._$fieldsMap.has(f.$name)))?.$name;
+  public _$requiredKeys(): string[] {
+    return this._$fields.filter(f => !f.$isOptional).map(f => f.$name);
+  }
+
+  /** @internal */
+  public _$hasKeys(keys: string[]): boolean {
+    return keys.every(k => this._$fieldsMap.has(k));
   }
 
   /**
@@ -678,24 +683,25 @@ class Field {
  * @internal
  */
 class UnionCoder {
-  private _$keys: string[];
+  private _$formats: BufferFormat<any, any>[]; // most required fields first
+  private _$keys: string[][];
   private _$headers: number[];
 
-  public constructor(private _$formats: BufferFormat<any, any>[]) {
-    if (!_$formats.length || !_$formats.every(f => f instanceof BufferFormat)) {
+  public constructor(formats: BufferFormat<any, any>[]) {
+    if (!formats.length || !formats.every(f => f instanceof BufferFormat)) {
       throw new TypeError("oneOf() expects formats");
     }
 
-    this._$headers = _$formats.map(f => f._$uint16Header);
-    if (this._$headers.includes(undefined) || new Set(this._$headers).size !== _$formats.length) {
+    this._$formats = [...formats].sort((a, b) => b._$requiredKeys().length - a._$requiredKeys().length);
+    this._$headers = this._$formats.map(f => f._$uint16Header);
+    if (this._$headers.includes(undefined) || new Set(this._$headers).size !== formats.length) {
       throw new TypeError("Each oneOf() format needs a unique header");
     }
 
-    this._$keys = _$formats.map((f) => {
-      const key = f._$uniqueKey(_$formats);
-      if (key === undefined) throw new TypeError("Each oneOf() format needs a required field that no other has");
-      return key;
-    });
+    this._$keys = this._$formats.map(f => f._$requiredKeys());
+    if (this._$keys.some((keys, i) => !keys.length || this._$formats.some((f, j) => j > i && f._$hasKeys(keys)))) {
+      throw new TypeError("oneOf() formats must be distinguishable by their required fields");
+    }
   }
 
   // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -704,20 +710,31 @@ class UnionCoder {
   }
 
   public _$writeNested(value: any, bw: BufferWriter): void {
-    const keys = this._$keys;
-    for (let i = 0; i < keys.length; i++) {
-      if (value?.[keys[i]] != null) {
-        bw.$writeUint16(this._$headers[i]);
-        return this._$formats[i]._$writeNested(value, bw);
-      }
-    }
-    throw new TypeError("value matches no oneOf() format");
+    const i = this._$match(value);
+    if (i < 0) throw new TypeError("value matches no oneOf() format");
+    bw.$writeUint16(this._$headers[i]);
+    this._$formats[i]._$writeNested(value, bw);
   }
 
   public _$read(state: BufferReader, obj?: any): any {
     const header = state.$readUint16();
     const i = this._$headers.indexOf(header);
     if (i < 0) throw new TypeError(`unknown oneOf() header: ${header}`);
-    return (this._$formats[i] as any)._$read(state, obj?.[this._$keys[i]] != null ? obj : undefined);
+    return (this._$formats[i] as any)._$read(state, this._$match(obj) === i ? obj : undefined);
+  }
+
+  /** @returns index of the first format whose required fields are all present, or -1 */
+  private _$match(value: any): number {
+    if (value == null) return -1;
+
+    const formats = this._$keys;
+    for (let i = 0; i < formats.length; i++) {
+      const keys = formats[i];
+      let k = 0;
+      while (k < keys.length && value[keys[k]] != null) k++;
+      if (k === keys.length) return i;
+    }
+
+    return -1;
   }
 }
