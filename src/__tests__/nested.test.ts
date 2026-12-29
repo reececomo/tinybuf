@@ -168,33 +168,51 @@ describe("oneOf", () => {
 });
 
 describe("allowDuplicateHeaders", () => {
-  afterEach(() => setTinybufConfig({ allowDuplicateHeaders: false }));
+  let warn: jest.SpyInstance;
 
-  it("throws on duplicate explicit, string and automatic headers by default", () => {
+  beforeEach(() => {
+    warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    setTinybufConfig({ allowDuplicateHeaders: false });
+  });
+
+  it("warns on duplicate explicit, string and automatic headers by default", () => {
     defineFormat(500, { a: Type.Int });
-    expect(() => defineFormat(500, { a: Type.Int })).toThrow("Duplicate format header: 500");
     defineFormat("Zz", { a: Type.Int });
-    expect(() => defineFormat("Zz", { b: Type.Bool })).toThrow("Duplicate format header: Zz");
-    expect(() => defineFormat(0x5a7a, { b: Type.Bool })).toThrow("Duplicate format header");
     defineFormat({ a: Type.RegExp });
-    expect(() => defineFormat({ b: Type.RegExp })).toThrow("Duplicate format header");
+    expect(warn).not.toHaveBeenCalled();
+
+    const dupe = defineFormat(500, { a: Type.Int });
+    expect(warn).toHaveBeenLastCalledWith(expect.stringContaining("Duplicate format header: 500"));
+    defineFormat("Zz", { b: Type.Bool });
+    expect(warn).toHaveBeenLastCalledWith(expect.stringContaining("Duplicate format header: Zz"));
+    defineFormat(0x5a7a, { b: Type.Bool });
+    defineFormat({ b: Type.RegExp });
+    expect(warn).toHaveBeenCalledTimes(4);
+    expect(dupe.decode(dupe.encode({ a: 1 }))).toEqual({ a: 1 });
   });
 
-  it("does not reserve the header of a format that failed to define", () => {
+  it("does not warn for headerless formats, inline objects or failed definitions", () => {
+    defineFormat(null, { a: { b: Type.Date } });
+    defineFormat(null, { a: { b: Type.Date } });
+    defineFormat({ b: Type.Date });
     expect(() => defineFormat(502, { a: [] } as any)).toThrow("Array type");
-    expect(() => defineFormat(502, { a: Type.Int })).not.toThrow();
+    defineFormat(502, { a: Type.Int });
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  it("ignores headerless formats and inline objects", () => {
-    expect(() => {
-      defineFormat(null, { a: { b: Type.Date } });
-      defineFormat(null, { a: { b: Type.Date } });
-      defineFormat({ b: Type.Date });
-    }).not.toThrow();
-  });
-
-  it("allows duplicates when enabled, except within a parser or oneOf", () => {
+  it("is silent when enabled", () => {
     setTinybufConfig({ allowDuplicateHeaders: true });
+    defineFormat(503, { a: Type.Int });
+    defineFormat(503, { a: Type.Int });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("always throws within a parser or oneOf (allowDuplicateHeaders: %s)", (allowDuplicateHeaders) => {
+    setTinybufConfig({ allowDuplicateHeaders });
     const A = defineFormat(501, { a: Type.Int });
     const B = defineFormat(501, { b: Type.Int });
     expect(() => bufferParser().on(A, () => {}).on(B, () => {})).toThrow("collision");

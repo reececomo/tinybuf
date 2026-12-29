@@ -19,7 +19,6 @@ import {
   ValidTypes,
 } from "./Type";
 import { cfg } from "./config";
-import { TinybufError } from "./lib/errors";
 
 const definedHeaders = new Set<number>();
 const spareArrayElements = new WeakMap<any[], any[]>();
@@ -153,7 +152,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
 
       if (this._$header !== undefined) {
         if (!cfg.allowDuplicateHeaders && definedHeaders.has(this._$header)) {
-          throw new TinybufError(`Duplicate format header: ${this.header}. Set a unique header, or enable allowDuplicateHeaders`);
+          console.warn(`[tinybuf] Duplicate format header: ${this.header}. Set a unique header, or enable allowDuplicateHeaders`);
         }
         definedHeaders.add(this._$header);
       }

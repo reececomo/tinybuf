@@ -21,7 +21,7 @@ if (peekHeaderStr(incomingBinary) === 'AB') {
 
 #### 💥 Header Collisions
 
-Automatic headers are based on field types, not names. Defining a format with a header already in use throws:
+Automatic headers are based on field types, not names. Defining a format with a header already in use logs a warning:
 
 ```ts
 const User = defineFormat({
@@ -34,7 +34,7 @@ const Color = defineFormat({
   hex: Type.UInt
 })
 
-// TinybufError: Duplicate format header
+// [tinybuf] Duplicate format header: …
 ```
 
 You can explicitly set unique headers, as an integer 0 -> 65,535, or a 2-byte string (e.g. `'AB'`).
@@ -75,13 +75,13 @@ const Color = defineFormat(Formats.Color, {
 })
 ```
 
-To allow duplicates (e.g. for hot reloading), set this before defining formats:
+To silence it (e.g. for hot reloading), set this before defining formats:
 
 ```ts
 setTinybufConfig({ allowDuplicateHeaders: true })
 ```
 
-`bufferParser()` and `oneOf()` always need unique headers.
+`bufferParser()` and `oneOf()` always throw on duplicates.
 
 ### Headerless
 

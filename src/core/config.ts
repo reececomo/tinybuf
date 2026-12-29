@@ -40,9 +40,9 @@ export type TinybufConfig = {
 
   /**
    * (default: false)
-   * By default, defining a format with a header that is already in use throws.
+   * By default, defining a format with a header that is already in use logs a warning.
    *
-   * Set to true, before defining formats, to allow it.
+   * Set to true, before defining formats, to silence it.
    */
   allowDuplicateHeaders: boolean,
 
