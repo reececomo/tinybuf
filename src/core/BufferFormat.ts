@@ -608,6 +608,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
    */
   private _$readArray<T extends EncoderDefinition>(type: BufferFormat<T, any>, state: any, obj?: Array<T>): Array<T> {
     const len = coders.uintCoder.$read(state);
+    state.$require(len); // elements are 1+ bytes; check before a bad length can stick to a reused array
     const arr = Array.isArray(obj) ? obj : new Array(len);
     const prevLen = Array.isArray(obj) ? arr.length : 0;
     let spare: any[] | undefined;

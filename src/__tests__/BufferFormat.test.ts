@@ -132,6 +132,28 @@ describe("BufferFormat", () => {
     expect(objC1D2).toBe(obj.c![1]); // ...including instances dropped by a previous shrink
   });
 
+  it("rejects array lengths exceeding the remaining bytes, without resizing the target", () => {
+    const F = defineFormat(null, { items: [{ v: Type.UInt8 }], nums: [Type.UInt8] });
+    const data = { items: [{ v: 1 }, { v: 2 }], nums: [3] };
+    const target = F.decode(F.encode(data));
+    const { items, nums } = target;
+
+    for (const bytes of [
+      [0xdf, 0xff, 0xff, 0xff, 1], // items: 2^29 - 1
+      [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1], // items: 2^61 - 1
+      [2, 1], // items: one short
+      [2, 1, 2, 0xdf, 0xff, 0xff, 0xff, 3], // nums: 2^29 - 1
+    ]) {
+      expect(() => F.decode(new Uint8Array(bytes))).toThrow("exceeded bytes");
+      expect(() => F.decodeInto(new Uint8Array(bytes), target)).toThrow("exceeded bytes");
+      expect(target).toStrictEqual(data);
+    }
+
+    expect(F.decodeInto(F.encode({ items: [{ v: 4 }], nums: [] }), target)).toStrictEqual({ items: [{ v: 4 }], nums: [] });
+    expect(target.items).toBe(items);
+    expect(target.nums).toBe(nums);
+  });
+
   it("can decode a bools bitmask in-place", () => {
     const MyBoolsFormat = defineFormat({
       bools: Type.Bools,

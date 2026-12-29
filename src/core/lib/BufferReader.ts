@@ -45,6 +45,13 @@ export class BufferReader {
     return this._$dataView.getUint8(this._$base + this.i);
   }
 
+  /** @throws RangeError if fewer bytes remain */
+  public $require(bytes: number): void {
+    if (this.i + bytes > this._$byteLength) {
+      throw new RangeError("exceeded bytes");
+    }
+  }
+
   /** Skip the next byte without reading it. */
   public $skip(): void {
     this.i++;
