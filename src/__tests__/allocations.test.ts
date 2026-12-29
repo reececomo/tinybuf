@@ -324,6 +324,82 @@ describe("allocation-free hot paths", () => {
       expect(result).toBe(length);
       expect(Simple.decode(target.subarray(0, length))).toEqual(data);
     });
+
+    it("encodeInto() reuses its view for the same target and length", () => {
+      const target = new Uint8Array(64);
+      const first = Format.encodeInto(input, target);
+      const subarray = jest.spyOn(Uint8Array.prototype, "subarray");
+
+      const second = Format.encodeInto(input, target);
+
+      expect(subarray).not.toHaveBeenCalled();
+      subarray.mockRestore();
+
+      expect(second).toBe(first);
+      expect(Format.decode(second)).toEqual(input);
+    });
+
+    it("encodeInto() returns a new view when the target or length changes", () => {
+      const target = new Uint8Array(64);
+      const other = new Uint8Array(64);
+      const first = Format.encodeInto(input, target);
+      const longer = { ...input, floats: [...input.floats, 3.5] };
+      const grown = Format.encodeInto(longer, target);
+      const moved = Format.encodeInto(longer, other);
+
+      expect(grown).not.toBe(first);
+      expect(grown.byteLength).toBeGreaterThan(first.byteLength);
+      expect(Format.decode(grown)).toEqual(longer);
+      expect(moved).not.toBe(grown);
+      expect(moved.buffer).toBe(other.buffer);
+      expect(Format.decode(moved)).toEqual(longer);
+    });
+  });
+
+  describe("encode() without preserveBytes", () => {
+    it("reuses its view while the length is unchanged", () => {
+      const first = Format.encode(input, false);
+      const subarray = jest.spyOn(Uint8Array.prototype, "subarray");
+
+      const second = Format.encode(input, false);
+
+      expect(subarray).not.toHaveBeenCalled();
+      subarray.mockRestore();
+
+      expect(second).toBe(first);
+      expect(Format.decode(second)).toEqual(input);
+    });
+
+    it("returns a new view when the length changes", () => {
+      const first = Format.encode(input, false);
+      const longer = { ...input, floats: [...input.floats, 3.5] };
+      const grown = Format.encode(longer, false);
+
+      expect(grown).not.toBe(first);
+      expect(Format.decode(grown)).toEqual(longer);
+      expect(Format.decode(Format.encode(input, false))).toEqual(input);
+    });
+
+    it("returns a view of the new buffer after a resizable writer grows", () => {
+      const writer = new BufferWriter(4);
+
+      writer.$writeUint16(1);
+      const before = writer.$viewBytes();
+
+      writer.$byteLength = 0;
+      writer.$writeUint16(2);
+      expect(writer.$viewBytes()).toBe(before);
+
+      writer.$byteLength = 0;
+      writer.$writeUint16(3);
+      writer.$writeUint32(4);
+      writer.$byteLength = 2;
+      const after = writer.$viewBytes();
+
+      expect(after).not.toBe(before);
+      expect(after.buffer).not.toBe(before.buffer);
+      expect(Array.from(after)).toEqual([0, 3]);
+    });
   });
 
   describe("decode() / decodeInto()", () => {

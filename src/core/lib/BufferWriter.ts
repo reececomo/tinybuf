@@ -13,6 +13,8 @@ export class BufferWriter {
   private _$base: number;
   private _$writeHead: number = 0;
   private _$resizable: boolean;
+  private _$view?: Uint8Array;
+  private _$viewOf?: Uint8Array;
 
   public constructor($0: number | Uint8Array) {
     this._$resizable = typeof $0 === "number";
@@ -38,7 +40,12 @@ export class BufferWriter {
   }
 
   public $viewBytes(): Uint8Array {
-    return this._$bytes.subarray(0, this.$byteLength);
+    if (this._$viewOf !== this._$bytes || this._$view!.byteLength !== this.$byteLength) {
+      this._$view = this._$bytes.subarray(0, this.$byteLength);
+      this._$viewOf = this._$bytes;
+    }
+
+    return this._$view!;
   }
 
   public $copyBytes(): Uint8Array {
