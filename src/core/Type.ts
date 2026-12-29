@@ -1,3 +1,5 @@
+import type { BufferFormat } from "./BufferFormat";
+
 /**
  * Field types for defining encoding formats.
  *
@@ -153,6 +155,25 @@ export function optional<T extends FieldDefinition>(t: T): MaybeType<T> {
 }
 
 /**
+ * A wrapper around several formats, any one of which may be encoded.
+ */
+export class OneOf<T extends BufferFormat<any, any>[]> {
+  // Nominal: stops inline objects with a `formats` field from matching this type.
+  private readonly _$nominal!: true;
+
+  public constructor(public formats: T) {}
+}
+
+/**
+ * Accept any one of several formats, distinguished by their required fields.
+ */
+export function oneOf<T extends BufferFormat<any, any>[]>(...formats: T): OneOf<T> {
+  return new OneOf(formats);
+}
+
+type NestedFormat = BufferFormat<any, any> | OneOf<any>;
+
+/**
  * A definition for an object binary encoder.
  */
 export type EncoderDefinition = {
@@ -162,13 +183,21 @@ export type EncoderDefinition = {
 /**
  * Definition for an object-field binary encoder.
  */
-export type FieldDefinition = keyof ValueTypes | [keyof ValueTypes] | EncoderDefinition | [EncoderDefinition] | MaybeType<FieldDefinition>;
+export type FieldDefinition = keyof ValueTypes | [keyof ValueTypes] | EncoderDefinition | [EncoderDefinition] | NestedFormat | [NestedFormat] | MaybeType<FieldDefinition>;
+
+type DecodedNested<T> = T extends OneOf<infer U extends any[]>
+  ? DecodedNested<U[number]>
+  : T extends BufferFormat<infer D, any> ? (0 extends (1 & D) ? any : RawDecodedType<D>) : never;
 
 /**
  * The resulting type of the decoded data, based on the encoder definition.
  */
 type RawDecodedType<EncoderType extends EncoderDefinition> = {
-  [EKey in keyof EncoderType as EncoderType[EKey] extends MaybeType<any> ? never : EKey]: EncoderType[EKey] extends keyof ValueTypes
+  [EKey in keyof EncoderType as EncoderType[EKey] extends MaybeType<any> ? never : EKey]: EncoderType[EKey] extends NestedFormat
+    ? DecodedNested<EncoderType[EKey]>
+    : EncoderType[EKey] extends [infer U extends NestedFormat]
+    ? Array<DecodedNested<U>>
+    : EncoderType[EKey] extends keyof ValueTypes
       ? ValueTypes[EncoderType[EKey]]
       : EncoderType[EKey] extends [keyof ValueTypes]
         ? Array<ValueTypes[EncoderType[EKey][0]]>
@@ -178,7 +207,11 @@ type RawDecodedType<EncoderType extends EncoderDefinition> = {
             ? Array<RawDecodedType<EncoderType[EKey][number]>>
             : never;
 } & {
-  [EKey in keyof EncoderType as EncoderType[EKey] extends MaybeType<any> ? EKey : never]?: EncoderType[EKey] extends MaybeType<infer OptionalValue extends keyof ValueTypes>
+  [EKey in keyof EncoderType as EncoderType[EKey] extends MaybeType<any> ? EKey : never]?: EncoderType[EKey] extends MaybeType<infer U extends NestedFormat>
+    ? DecodedNested<U> | undefined
+    : EncoderType[EKey] extends MaybeType<[infer U extends NestedFormat]>
+    ? Array<DecodedNested<U>> | undefined
+    : EncoderType[EKey] extends MaybeType<infer OptionalValue extends keyof ValueTypes>
     ? ValueTypes[OptionalValue] | undefined
     : EncoderType[EKey] extends MaybeType<infer OptionalValue extends [keyof ValueTypes]>
       ? Array<ValueTypes[OptionalValue[0]]> | undefined
@@ -187,7 +220,7 @@ type RawDecodedType<EncoderType extends EncoderDefinition> = {
         : never;
 };
 
-export type DecodedType<EncoderType extends EncoderDefinition> = Pretty<RawDecodedType<EncoderType>>;
+export type DecodedType<EncoderType extends EncoderDefinition> = 0 extends (1 & EncoderType) ? any : Pretty<RawDecodedType<EncoderType>>;
 
 export type TransformConfig<EncoderType extends EncoderDefinition> = {
  [EKey in keyof EncoderType]?: EncoderType[EKey] extends keyof ValueTypes

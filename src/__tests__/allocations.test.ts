@@ -5,6 +5,9 @@ import { BufferWriter } from "../core/lib/BufferWriter";
 import { $strToHashCode } from "../core/lib/hashCode";
 import { TinybufError } from "../core/lib/errors";
 import { peekHeader } from "../core/lib/peek";
+import { setTinybufConfig } from "../core/config";
+
+setTinybufConfig({ allowDuplicateHeaders: true });
 
 type CtorName = "DataView" | "Uint8Array";
 

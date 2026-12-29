@@ -39,6 +39,14 @@ export type TinybufConfig = {
   useGlobalEncodingBuffer: boolean,
 
   /**
+   * (default: false)
+   * By default, defining a format with a header that is already in use logs a warning.
+   *
+   * Set to true, before defining formats, to silence it.
+   */
+  allowDuplicateHeaders: boolean,
+
+  /**
    * (default: 1500)
    * The maximum bytes that can be allocated to an encoding buffer.
    *
@@ -63,6 +71,7 @@ export type TinybufConfig = {
 export let cfg: TinybufConfig = {
   safe: false,
   useGlobalEncodingBuffer: true,
+  allowDuplicateHeaders: false,
   encodingBufferMaxSize: MTU,
   encodingBufferInitialSize: 256,
   encodingBufferIncrement: 256,

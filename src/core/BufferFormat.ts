@@ -12,13 +12,17 @@ import {
   TransformConfig,
   ValidationConfig,
   MaybeType,
+  OneOf,
   Transforms,
+  Type,
   TypeLiteral,
   ValidationFn,
   ValidTypes,
 } from "./Type";
 import { cfg } from "./config";
 
+const MAX_SPARES = 1024;
+const definedHeaders = new Set<number>();
 const spareArrayElements = new WeakMap<any[], any[]>();
 
 export type FormatHeader = string | number;
@@ -147,6 +151,13 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
       else {
         throw new TypeError("Header must be 2-byte string, uint16, or null.");
       }
+
+      if (this._$header !== undefined) {
+        if (!cfg.allowDuplicateHeaders && definedHeaders.has(this._$header)) {
+          console.warn(`[tinybuf] Duplicate format header: ${this.header}. Set a unique header, or enable allowDuplicateHeaders`);
+        }
+        definedHeaders.add(this._$header);
+      }
     }
     else {
       throw new TypeError("Format must be object or Type");
@@ -234,6 +245,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     this._$intoWriter = undefined;
 
     try {
+      if (this._$header !== undefined) writer.$writeUint16(this._$header);
       this._$write(data, writer);
 
       return writer.$byteLength;
@@ -273,6 +285,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
       data = this._$preprocess(data);
     }
 
+    if (this._$header !== undefined) this._$writer.$writeUint16(this._$header);
     this._$write(data, this._$writer);
 
     return (preserveBytes ?? cfg.safe)
@@ -320,8 +333,9 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
    */
   public setTransforms(transforms: TransformConfig<EncoderType> | Transforms<any>): this {
     this._$hasValidationOrTransforms = true;
+    this._$read = BufferFormat.prototype._$read; // recompile
 
-    if (typeof transforms === "function" || (Array.isArray(transforms) && typeof transforms[0]  === "function")) {
+    if (typeof transforms === "function" || Array.isArray(transforms)) {
       this._$transforms = transforms;
     }
     else {
@@ -332,7 +346,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
         }
 
         // Set validation for object.
-        field.$coder.setTransforms(transforms[name]);
+        field.$ownCoder.setTransforms(transforms[name]);
       }
     }
 
@@ -347,6 +361,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
    */
   public setValidation(validations: ValidationConfig<EncoderType> | ValidationFn<any>): this {
     this._$hasValidationOrTransforms = true;
+    this._$read = BufferFormat.prototype._$read; // recompile
 
     if (typeof validations === "function") {
       this._$validate = validations;
@@ -358,7 +373,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
           throw new TypeError(`Failed to set validation function for field '${name}'`);
         }
 
-        field.$coder.setValidation(validations[name]);
+        field.$ownCoder.setValidation(validations[name]);
       }
     }
 
@@ -393,14 +408,9 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
    * @internal
    */
   private _$write(value: any, bw: BufferWriter): void {
-    // write header
-    if (this._$header !== undefined) bw.$writeUint16(this._$header);
-
     // write scalar
     if (this._$type !== undefined) {
-      const safeValue = (this._$validate || this._$transforms) ? this._$preprocess(value) : value;
-
-      return writers[this._$type](safeValue, bw);
+      return writers[this._$type](value, bw);
     }
 
     // check for object type
@@ -434,8 +444,29 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
       }
 
       // scalar/object field
-      field.$coder._$write(subValue, bw);
+      field.$coder._$writeNested(subValue, bw);
     }
+  }
+
+  /** @internal */
+  public _$writeNested(value: any, bw: BufferWriter): void {
+    if (this._$hasValidationOrTransforms) value = this._$preprocess(value);
+    this._$write(value, bw);
+  }
+
+  /** @internal */
+  public get _$uint16Header(): number | undefined {
+    return this._$header;
+  }
+
+  /** @internal */
+  public _$requiredKeys(): string[] {
+    return this._$fields.filter(f => !f.$isOptional).map(f => f.$name);
+  }
+
+  /** @internal */
+  public _$hasKeys(keys: string[]): boolean {
+    return keys.every(k => this._$fieldsMap.has(k));
   }
 
   /**
@@ -496,22 +527,25 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
   }
 
   /**
-   * Generate read function code for this coder.
+   * Generate the read function for this coder. Plain scalars call their reader
+   * directly, as going through `_$readField()` boxes floats.
    *
    * @example
    * let v=o??{};
-   * v.prop1=this._$readField(0,s,o);
-   * v.prop2=this._$readField(1,s,o);
+   * v.scalar=r0(s);
+   * v.other=this._$readField(1,s,v.other);
    * return v
    *
    * @internal
    */
-  private _$makeObjectReadFnBody(): string {
-    const fieldsStr: string = this._$fields
-      .map(({ $name: n }, i) => `v.${n}=this.${this._$readField.name}(${i},s,v.${n})`)
+  private _$compileObjectRead(): any {
+    const direct = this._$fields.map(({ $coder: c, $isArray, $isOptional }) =>
+      $isArray || $isOptional || c._$hasValidationOrTransforms || c._$type === Type.Bools ? undefined : readers[c._$type]);
+    const body = this._$fields
+      .map(({ $name: n }, i) => `v.${n}=${direct[i] ? `r${i}(s)` : `this.${this._$readField.name}(${i},s,v.${n})`}`)
       .join(";");
 
-    return `let v=o??{};${fieldsStr};return v;`;
+    return new Function(...direct.map((_, i) => `r${i}`), `return function(s,o){let v=o??{};${body};return v}`)(...direct);
   }
 
   /**
@@ -546,7 +580,12 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     }
 
     // object type
-    return new Function("s", "o",  this._$makeObjectReadFnBody()) as any;
+    const read = this._$compileObjectRead();
+
+    return this._$hasValidationOrTransforms
+      // a transformed value is not a valid decode target
+      ? (s, o) => this._$postprocess(read.call(this, s, Array.isArray(this._$transforms) && this._$transforms[1] ? undefined : o))
+      : read;
   }
 
   /**
@@ -559,7 +598,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
 
     coders.uintCoder.$write(value.length, bw);
     for (let i = 0; i < value.length; i++) {
-      type._$write(value[i], bw);
+      type._$writeNested(value[i], bw);
     }
   }
 
@@ -578,7 +617,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
 
       if (len < prevLen) {
         if (spare === undefined) spareArrayElements.set(arr, spare = []);
-        for (let j = len; j < prevLen; j++) {
+        for (let j = prevLen - 1; j >= len; j--) {
           if (arr[j] != null) spare.push(arr[j]);
         }
       }
@@ -604,6 +643,7 @@ class Field {
   public $isArray: boolean;
 
   private _$formatString?: string;
+  private _$isNested: boolean;
 
   public constructor(name: string, rawType: FieldDefinition) {
     this.$isOptional = rawType instanceof MaybeType;
@@ -623,7 +663,16 @@ class Field {
       this.$isArray = false;
     }
 
-    this.$coder = new BufferFormat<any>(type, null);
+    this._$isNested = type instanceof BufferFormat || type instanceof OneOf;
+    this.$coder = type instanceof OneOf ? new UnionCoder(type.formats) as any
+      : type instanceof BufferFormat ? type
+        : new BufferFormat<any>(type as EncoderDefinition, null);
+  }
+
+  /** @throws TypeError if the coder is shared with another format */
+  public get $ownCoder(): BufferFormat<any> {
+    if (this._$isNested) throw new TypeError(`Configure nested format '${this.$name}' directly`);
+    return this.$coder;
   }
 
   // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -633,5 +682,83 @@ class Field {
     }
 
     return this._$formatString;
+  }
+}
+
+/**
+ * Encodes one of several formats, prefixed with its header.
+ *
+ * @internal
+ */
+class UnionCoder {
+  private _$formats: BufferFormat<any, any>[]; // most required fields first
+  private _$keys: string[][];
+  private _$headers: number[];
+  private _$spares: any[][];
+
+  public constructor(formats: BufferFormat<any, any>[]) {
+    if (!formats.length || !formats.every(f => f instanceof BufferFormat)) {
+      throw new TypeError("oneOf() expects formats");
+    }
+
+    this._$formats = [...formats].sort((a, b) => b._$requiredKeys().length - a._$requiredKeys().length);
+    this._$headers = this._$formats.map(f => f._$uint16Header);
+    this._$spares = this._$formats.map(() => []);
+    if (this._$headers.includes(undefined) || new Set(this._$headers).size !== formats.length) {
+      throw new TypeError("Each oneOf() format needs a unique header");
+    }
+
+    this._$keys = this._$formats.map(f => f._$requiredKeys());
+    if (this._$keys.some((keys, i) => !keys.length || this._$formats.some((f, j) => j > i && f._$hasKeys(keys)))) {
+      throw new TypeError("oneOf() formats must be distinguishable by their required fields");
+    }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  public get f(): string {
+    return `(${this._$formats.map(f => (f as any).f).join("|")})`;
+  }
+
+  public _$writeNested(value: any, bw: BufferWriter): void {
+    const i = this._$match(value, false);
+    if (i < 0) throw new TypeError("value matches no oneOf() format");
+    bw.$writeUint16(this._$headers[i]);
+    this._$formats[i]._$writeNested(value, bw);
+  }
+
+  public _$read(state: BufferReader, obj?: any): any {
+    const header = state.$readUint16();
+    const i = this._$headers.indexOf(header);
+    if (i < 0) throw new TypeError(`unknown oneOf() header: ${header}`);
+    const format = this._$formats[i] as any;
+
+    const prev = this._$match(obj, true);
+    if (prev === i) return format._$read(state, obj);
+    if (prev < 0) return format._$read(state);
+
+    const res = format._$read(state, this._$spares[i].pop());
+    const spares = this._$spares[prev];
+    if (spares.length < MAX_SPARES) spares.push(obj); // after the read, so a throw cannot alias it
+
+    return res;
+  }
+
+  /**
+   * @param value - object to match
+   * @param isDecoded - test with `in`, as loading a float to compare it would box it
+   * @returns index of the first format whose required fields are all present, or -1
+   */
+  private _$match(value: any, isDecoded: boolean): number {
+    if (value === null || typeof value !== "object") return -1;
+
+    const formats = this._$keys;
+    for (let i = 0; i < formats.length; i++) {
+      const keys = formats[i];
+      let k = 0;
+      while (k < keys.length && (isDecoded ? keys[k] in value : value[keys[k]] != null)) k++;
+      if (k === keys.length) return i;
+    }
+
+    return -1;
   }
 }

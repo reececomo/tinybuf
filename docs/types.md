@@ -33,10 +33,42 @@
 | :--- | :--- | :--- | :--- |
 | `{}` | `Object` | _none_ | An object. |
 | `[] ` | `T[]` | 1<sup>†</sup>+n | An array of values. Given as an array containing exactly one `Type` or object. |
+| `MyFormat` | `Object` | _none_ | A nested format. See [Nested formats](#nested-formats). |
+| `oneOf()` | `A \| B` | 2 | Any one of several formats. See [oneOf()](#oneof). |
 | `optional()` | `T?` | 1 | Allows values to be `undefined` (or explicitly `null`). Decodes as `undefined`. |
 
 > [!NOTE]
 > Arrays **cannot** be declared as `optional()`. Use an empty array instead.
+
+### Nested formats
+
+Use a format as a field. It encodes exactly like an inline object (no header).
+
+```ts
+const Entity = defineFormat(6, { id: Type.String })
+const GameState = defineFormat(8, { entities: [Entity] })
+
+GameState.encode({ entities: [{ id: 'e1' }, { id: 'e2' }] })
+```
+
+Set validation and transforms on `Entity`, not `GameState`.
+
+### oneOf()
+
+Mix several formats. Each value is prefixed with its format's 2-byte header.
+
+```ts
+const Point = defineFormat(7, { x: Type.Float32, y: Type.Float32 })
+const World = defineFormat(9, { entities: [oneOf(Entity, Point)] })
+
+World.encode({ entities: [{ id: 'e1' }, { x: 1.5, y: -2 }] })
+```
+
+- Each format needs a unique header (set it explicitly).
+- The format is picked by which required fields are present. If several match, the one with the most required fields wins.
+- Formats that can't be told apart this way throw when defined.
+
+Narrow decoded values with `in`, e.g. `if ('x' in entity)`. `decodeInto()` may reuse replaced elements in later decodes, so copy any you want to keep.
 
 ## Footnotes
 

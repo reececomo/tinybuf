@@ -95,5 +95,8 @@ For each `field` (following in order):
 4. append `len` encoded as an `uint`
 5. append each `value` in the array, encoded as defined by the field's `type`
 
+### Nested formats
+A nested format is encoded as a compound type, without its header. A `oneOf()` value is encoded as the 2-byte header of its format (big-endian), followed by the value.
+
 ### empty
 A value is said to be `empty` if it's an equivalent of `undefined` or `null`. Empty string, empty array, empty Buffers, empty object, zeros, NaN, Infinity, etc are *NOT* said to be `empty`
