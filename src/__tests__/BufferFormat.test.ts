@@ -1,5 +1,8 @@
 import { BufferFormat, Decoded, defineFormat } from "../core/BufferFormat";
 import { optional, Type } from "../core/Type";
+import { setTinybufConfig } from "../core/config";
+
+setTinybufConfig({ allowDuplicateHeaders: true });
 
 describe("BufferFormat", () => {
   const MyBufferFormat = defineFormat({

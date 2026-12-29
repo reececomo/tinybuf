@@ -6,3 +6,5 @@
 > Enable safe encode to automatically copy bytes to a safe buffer instead:
 > - `myFormat.encode({ /*…*/ }, true )`
 > - `setTinybufConfig({ safe: true })`
+>
+> To encode formats inside other formats, use [nested formats](./types.md#nested-formats) instead of `Type.Buffer`.

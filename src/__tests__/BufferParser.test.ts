@@ -2,6 +2,9 @@ import { BufferFormat } from "../core/BufferFormat";
 import { bufferParser } from "../core/BufferParser";
 import { TinybufError } from "../core/lib/errors";
 import { Type } from "../core/Type";
+import { setTinybufConfig } from "../core/config";
+
+setTinybufConfig({ allowDuplicateHeaders: true });
 
 describe("buffer parser", () => {
   const MyCoder1 = new BufferFormat({ example: Type.String });
