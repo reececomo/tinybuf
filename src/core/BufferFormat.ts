@@ -211,7 +211,9 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     data: TDecodedType,
     bytes: Uint8Array,
   ): Uint8Array {
-    return bytes.subarray(0, this.encodeIntoLength(data, bytes));
+    this.encodeIntoLength(data, bytes);
+
+    return this._$intoWriter!.$viewBytes();
   }
 
   /**
