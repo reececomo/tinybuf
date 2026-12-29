@@ -264,8 +264,8 @@ export declare class BufferFormat<EncoderType extends EncoderDefinition, HeaderT
 	/**
 	 * Encode an object to bytes.
 	 *
-	 * **Warning:** Returns an unsafe view into the encoding buffer. Pass this reference to preserve
-	 * performance, and to minimize memory allocation and fragmentation.
+	 * **Warning:** Returns an unsafe view into a pooled encoding buffer, which is overwritten after
+	 * `setTinybufConfig().poolSize` more calls.
 	 *
 	 * @param data - data to encode
 	 * @param preserveBytes - (default: `setTinybufConfig().safe`) When set to true, copies encoded
@@ -316,7 +316,6 @@ export type AnyFormat = BufferFormat<any, any>;
  */
 export declare const bufferParser: () => BufferParser;
 export declare class BufferParser {
-	private _$data;
 	/**
 	 * Decode an array buffer and trigger the relevant data handler.
 	 *
@@ -385,26 +384,32 @@ export type TinybufConfig = {
 	 * `encode(data, preserveBytes?)`.
 	 *
 	 * By default, `encode()` returns its encoded bytes as a `Uint8Array`
-	 * view of the bytes in the shared encoding buffer.
+	 * view of the bytes in a pooled encoding buffer.
 	 *
 	 * This is suitable for synchronous use (e.g. high-performance applications)
 	 * as it avoids slow and expensive memory allocation and fragmentation on
 	 * each call to `encode()`.
 	 *
-	 * However, susbsequent calls are destructive to the underlying bytes, so
+	 * However, the bytes are overwritten after `poolSize` more calls, so
 	 * for asynchronous uses (e.g. Promises, Workers, long-lived storage), set
 	 * `preserveBytes` to `true`.
 	 */
 	safe: boolean;
 	/**
-	 * (default: true)
-	 * By default, format encoders share a global encoding buffer for performance
-	 * and memory management reasons.
+	 * (default: 50)
+	 * How many entries each format rotates through before reusing the oldest, for:
+	 * - bytes returned by `encode()` (unless `safe`)
+	 * - objects passed to `bufferParser()` handlers with `decodeInPlace`
 	 *
-	 * When set to false, each format is allocated an individual encoding buffer.
+	 * Entries are created on demand. Set to 1 to always reuse the same one.
+	 */
+	poolSize: number;
+	/**
+	 * (default: false)
+	 * By default, each format has its own pool of encoding buffers.
 	 *
-	 * Enable to maximise performance and memory re-use, just be cautious of
-	 * possible race conditions.
+	 * Set to true to share one pool between all formats. This uses less memory,
+	 * but any format's `encode()` can then overwrite another's bytes.
 	 */
 	useGlobalEncodingBuffer: boolean;
 	/**

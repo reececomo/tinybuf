@@ -5,6 +5,7 @@ import { $hashCode, $strToHashCode } from "./lib/hashCode";
 import { peekHeader, peekHeaderStr } from "./lib/peek";
 import { BufferWriter } from "./lib/BufferWriter";
 import { BufferReader } from "./lib/BufferReader";
+import { Pool } from "./lib/Pool";
 import {
   DecodedType,
   EncoderDefinition,
@@ -20,6 +21,8 @@ import {
 import { cfg } from "./config";
 
 const spareArrayElements = new WeakMap<any[], any[]>();
+const createWriter = (): BufferWriter => new BufferWriter(cfg.encodingBufferInitialSize);
+const globalWriters = new Pool(createWriter);
 
 export type FormatHeader = string | number;
 
@@ -76,9 +79,6 @@ function isValidHeader(h: FormatHeader): boolean {
  * @see {decode(binary)}
  */
 export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType extends FormatHeader = number> {
-  /** @internal */
-  private static _$globalWriter?: BufferWriter;
-
   /**
    * A unique identifier encoded as the first 2 bytes (or `undefined` if headerless).
    *
@@ -105,7 +105,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
   /** @internal */
   private _$hasValidationOrTransforms = false;
   /** @internal */
-  private _$writer?: BufferWriter;
+  private _$writers?: Pool<BufferWriter>;
   /** @internal */
   private _$intoWriter?: BufferWriter;
   /** @internal */
@@ -188,19 +188,6 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     return this._$format;
   }
 
-  /** @internal */
-  private static _$initWriter(): BufferWriter {
-    if (cfg.useGlobalEncodingBuffer) {
-      if (!BufferFormat._$globalWriter) {
-        this._$globalWriter = new BufferWriter(cfg.encodingBufferMaxSize);
-      }
-
-      return this._$globalWriter;
-    }
-
-    return new BufferWriter(cfg.encodingBufferInitialSize);
-  }
-
   /**
    * Encode an object into an existing byte array.
    *
@@ -246,8 +233,8 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
   /**
    * Encode an object to bytes.
    *
-   * **Warning:** Returns an unsafe view into the encoding buffer. Pass this reference to preserve
-   * performance, and to minimize memory allocation and fragmentation.
+   * **Warning:** Returns an unsafe view into a pooled encoding buffer, which is overwritten after
+   * `setTinybufConfig().poolSize` more calls.
    *
    * @param data - data to encode
    * @param preserveBytes - (default: `setTinybufConfig().safe`) When set to true, copies encoded
@@ -261,23 +248,21 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     data: TDecodedType,
     preserveBytes?: boolean,
   ): Uint8Array {
-    if (!this._$writer) {
-      // lazy init
-      this._$writer = BufferFormat._$initWriter();
-    }
-
-    // reset
-    this._$writer.$byteLength = 0;
+    const pool = cfg.useGlobalEncodingBuffer ? globalWriters : this._$writers ??= new Pool(createWriter);
+    const index = pool.$index;
+    const writer = pool.$next();
+    writer.$byteLength = 0;
 
     if (this._$hasValidationOrTransforms) {
       data = this._$preprocess(data);
     }
 
-    this._$write(data, this._$writer);
+    this._$write(data, writer);
 
-    return (preserveBytes ?? cfg.safe)
-      ? this._$writer.$copyBytes()
-      : this._$writer.$viewBytes();
+    if (!(preserveBytes ?? cfg.safe)) return writer.$viewBytes();
+
+    pool.$index = index; // copied, so this entry is free again
+    return writer.$copyBytes();
   }
 
   /**

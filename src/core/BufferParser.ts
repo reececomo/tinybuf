@@ -3,6 +3,7 @@ import { EncoderDefinition, DecodedType } from "./Type";
 import { TinybufError } from "./lib/errors";
 import { $hashCodeToStr, $strToHashCode } from "./lib/hashCode";
 import { peekHeader } from "./lib/peek";
+import { Pool } from "./lib/Pool";
 
 type AnyFormat = BufferFormat<any, any>;
 type Uint16FormatHeader = number;
@@ -21,8 +22,7 @@ export const bufferParser = (): BufferParser => new BufferParser();
 
 export class BufferParser {
   /** @internal */
-  private _$formats = new Map<Uint16FormatHeader, [format: AnyFormat, handler: (data: any) => any, decodeInPlace: boolean]>();
-  private _$data = new Map<Uint16FormatHeader, any>(); // used when decoding in-place
+  private _$formats = new Map<Uint16FormatHeader, [format: AnyFormat, handler: (data: any) => any, targets?: Pool<any>]>();
 
   /**
    * Decode an array buffer and trigger the relevant data handler.
@@ -32,7 +32,7 @@ export class BufferParser {
    * @throws {TinybufError} if fails to decode, or no handler is registered
    */
   public processBuffer(b: ArrayBuffer | ArrayBufferView): void {
-    let f: any, data: any, cb: (data: any) => any, r: boolean;
+    let f: any, data: any, cb: (data: any) => any, targets: Pool<any> | undefined;
 
     try {
       const header = peekHeader(b);
@@ -41,10 +41,8 @@ export class BufferParser {
         throw new TinybufError(`Unknown format: ${header} '${$hashCodeToStr(header)}')`);
       }
 
-      [f, cb, r] = this._$formats.get(header);
-      if (r) data = this._$data.get(header) ?? {};
-      data = f.decode(b, data);
-      if (r) this._$data.set(header, data);
+      [f, cb, targets] = this._$formats.get(header);
+      data = f.decode(b, targets?.$next());
     }
     catch (e) {
       const err = new TinybufError(`Failed to decode: ${e}`);
@@ -76,7 +74,7 @@ export class BufferParser {
       throw new TinybufError(`Format header collision: ${format.header}`);
     }
 
-    this._$formats.set(header, [format, callback, decodeInPlace]);
+    this._$formats.set(header, [format, callback, decodeInPlace ? new Pool(() => ({})) : undefined]);
 
     return this;
   }
@@ -90,6 +88,5 @@ export class BufferParser {
   /** Clears all registered formats and handlers. */
   public clear(): void {
     this._$formats.clear();
-    this._$data.clear();
   }
 }

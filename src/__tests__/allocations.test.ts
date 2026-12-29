@@ -5,6 +5,7 @@ import { BufferWriter } from "../core/lib/BufferWriter";
 import { $strToHashCode } from "../core/lib/hashCode";
 import { TinybufError } from "../core/lib/errors";
 import { peekHeader } from "../core/lib/peek";
+import { setTinybufConfig } from "../core/config";
 
 type CtorName = "DataView" | "Uint8Array";
 
@@ -357,6 +358,9 @@ describe("allocation-free hot paths", () => {
   });
 
   describe("encode() without preserveBytes", () => {
+    beforeAll(() => setTinybufConfig({ poolSize: 1 }));
+    afterAll(() => setTinybufConfig({ poolSize: 50 }));
+
     it("reuses its view while the length is unchanged", () => {
       const first = Format.encode(input, false);
       const subarray = jest.spyOn(Uint8Array.prototype, "subarray");
