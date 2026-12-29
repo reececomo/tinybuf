@@ -42,7 +42,7 @@ export class BufferParser {
       }
 
       [f, cb, targets] = this._$formats.get(header);
-      data = f.decode(b, targets?.$next());
+      data = f.decode(b, targets?.$next(f._$poolSize));
     }
     catch (e) {
       const err = new TinybufError(`Failed to decode: ${e}`);

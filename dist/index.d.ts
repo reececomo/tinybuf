@@ -265,7 +265,7 @@ export declare class BufferFormat<EncoderType extends EncoderDefinition, HeaderT
 	 * Encode an object to bytes.
 	 *
 	 * **Warning:** Returns an unsafe view into a pooled encoding buffer, which is overwritten after
-	 * `setTinybufConfig().poolSize` more calls.
+	 * `poolSize` more calls.
 	 *
 	 * @param data - data to encode
 	 * @param preserveBytes - (default: `setTinybufConfig().safe`) When set to true, copies encoded
@@ -290,6 +290,12 @@ export declare class BufferFormat<EncoderType extends EncoderDefinition, HeaderT
 	 * @deprecated use decodeInto() instead
 	 */
 	decode<TDecodedType = DecodedType<EncoderType>>(bytes: Uint8Array | ArrayBufferView | ArrayBuffer, decodeInto: Partial<TDecodedType>): TDecodedType;
+	/**
+	 * Set how many `encode()` buffers and `decodeInPlace` objects this format rotates through.
+	 *
+	 * @param size - (default: `setTinybufConfig().poolSize`) pass `undefined` to restore the default
+	 */
+	setPoolSize(size: number | undefined): this;
 	/**
 	 * Set additional transform functions to apply before encoding and after decoding.
 	 */
@@ -397,6 +403,8 @@ export type TinybufConfig = {
 	safe: boolean;
 	/**
 	 * (default: 50)
+	 * The default for formats without their own `setPoolSize()`.
+	 *
 	 * How many entries each format rotates through before reusing the oldest, for:
 	 * - bytes returned by `encode()` (unless `safe`)
 	 * - objects passed to `bufferParser()` handlers with `decodeInPlace`
@@ -409,7 +417,8 @@ export type TinybufConfig = {
 	 * By default, each format has its own pool of encoding buffers.
 	 *
 	 * Set to true to share one pool between all formats. This uses less memory,
-	 * but any format's `encode()` can then overwrite another's bytes.
+	 * but any format's `encode()` can then overwrite another's bytes, and
+	 * `setPoolSize()` does not apply to `encode()`.
 	 */
 	useGlobalEncodingBuffer: boolean;
 	/**

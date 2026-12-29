@@ -32,6 +32,20 @@ describe("pools", () => {
       expect(new Set(range(8).map(n => F.encode({ n }))).size).toBe(4);
     });
 
+    it("prefers setPoolSize() over the global default", () => {
+      const [A, B] = [define().setPoolSize(2), define()];
+      const count = (F: typeof A): number => new Set(range(9).map(n => F.encode({ n }))).size;
+      setTinybufConfig({ poolSize: 3 });
+      expect([count(A), count(B)]).toEqual([2, 3]);
+
+      setTinybufConfig({ poolSize: 4 });
+      expect([count(A), count(B)]).toEqual([2, 4]);
+      expect(count(A.setPoolSize(undefined))).toBe(4);
+
+      setTinybufConfig({ useGlobalEncodingBuffer: true });
+      expect(count(A.setPoolSize(2))).toBe(4);
+    });
+
     it("does not use up entries when copying", () => {
       const F = define();
       setTinybufConfig({ poolSize: 2 });
@@ -72,6 +86,14 @@ describe("pools", () => {
       parser.processBuffer(F.encode({ n: 9 }));
       expect(seen[3]).toBe(seen[0]);
       expect(seen).toEqual([{ n: 9 }, { n: 1 }, { n: 2 }, { n: 9 }]);
+    });
+
+    it("prefers setPoolSize() over the global default", () => {
+      const F = define().setPoolSize(2);
+      const seen = new Set();
+      const parser = bufferParser().on(F, data => seen.add(data), { decodeInPlace: true });
+      range(9).forEach(n => parser.processBuffer(F.encode({ n })));
+      expect(seen.size).toBe(2);
     });
   });
 });

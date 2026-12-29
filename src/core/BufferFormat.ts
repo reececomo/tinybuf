@@ -107,6 +107,8 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
   /** @internal */
   private _$writers?: Pool<BufferWriter>;
   /** @internal */
+  private _$poolSize?: number;
+  /** @internal */
   private _$intoWriter?: BufferWriter;
   /** @internal */
   private _$reader?: BufferReader;
@@ -234,7 +236,7 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
    * Encode an object to bytes.
    *
    * **Warning:** Returns an unsafe view into a pooled encoding buffer, which is overwritten after
-   * `setTinybufConfig().poolSize` more calls.
+   * `poolSize` more calls.
    *
    * @param data - data to encode
    * @param preserveBytes - (default: `setTinybufConfig().safe`) When set to true, copies encoded
@@ -248,9 +250,10 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     data: TDecodedType,
     preserveBytes?: boolean,
   ): Uint8Array {
-    const pool = cfg.useGlobalEncodingBuffer ? globalWriters : this._$writers ??= new Pool(createWriter);
+    const isGlobal = cfg.useGlobalEncodingBuffer;
+    const pool = isGlobal ? globalWriters : this._$writers ??= new Pool(createWriter);
     const index = pool.$index;
-    const writer = pool.$next();
+    const writer = pool.$next(isGlobal ? undefined : this._$poolSize);
     writer.$byteLength = 0;
 
     if (this._$hasValidationOrTransforms) {
@@ -298,6 +301,17 @@ export class BufferFormat<EncoderType extends EncoderDefinition, HeaderType exte
     decodeInto?: Partial<TDecodedType> | undefined,
   ): TDecodedType {
     return this._$decode(bytes, decodeInto);
+  }
+
+  /**
+   * Set how many `encode()` buffers and `decodeInPlace` objects this format rotates through.
+   *
+   * @param size - (default: `setTinybufConfig().poolSize`) pass `undefined` to restore the default
+   */
+  public setPoolSize(size: number | undefined): this {
+    this._$poolSize = size;
+
+    return this;
   }
 
   /**

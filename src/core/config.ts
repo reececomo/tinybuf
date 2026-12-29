@@ -28,6 +28,8 @@ export type TinybufConfig = {
 
   /**
    * (default: 50)
+   * The default for formats without their own `setPoolSize()`.
+   *
    * How many entries each format rotates through before reusing the oldest, for:
    * - bytes returned by `encode()` (unless `safe`)
    * - objects passed to `bufferParser()` handlers with `decodeInPlace`
@@ -41,7 +43,8 @@ export type TinybufConfig = {
    * By default, each format has its own pool of encoding buffers.
    *
    * Set to true to share one pool between all formats. This uses less memory,
-   * but any format's `encode()` can then overwrite another's bytes.
+   * but any format's `encode()` can then overwrite another's bytes, and
+   * `setPoolSize()` does not apply to `encode()`.
    */
   useGlobalEncodingBuffer: boolean,
 
